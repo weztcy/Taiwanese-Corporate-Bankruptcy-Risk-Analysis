@@ -68,7 +68,7 @@ All ten standard Data Analytics stages were executed sequentially and documented
 
 ## Data Cleaning
 
-Data cleaning is implemented non-destructively in [script/04_cleaning_transformation.sql](script/04_cleaning_transformation.sql), preserving all 6,819 raw observations and 220 bankruptcies in `raw.corporate_financials` while producing a clean, SQL-safe analytical schema (`analytics.corporate_financials_clean`).
+Data cleaning is implemented non-destructively in [scripts/04_cleaning_transformation.sql](scripts/04_cleaning_transformation.sql), preserving all 6,819 raw observations and 220 bankruptcies in `raw.corporate_financials` while producing a clean, SQL-safe analytical schema (`analytics.corporate_financials_clean`).
 
 | Issue Identified | Scope / Evidence | Cleaning Action | Outcome |
 |---|---|---|---|
@@ -78,14 +78,14 @@ Data cleaning is implemented non-destructively in [script/04_cleaning_transforma
 | Complementary accounting identity | `Debt ratio % + Net worth/Assets = 1.0` (max error `1.11e-15`) | Retained both in clean table; excluded `net_worth_to_assets` from scoring | Prevented double-counting solvency weight |
 | Unscaled extreme values (`> 10.0`) | 24 turnover/growth columns reaching `~10^10` | Preserved all rows; added `unscaled_anomaly_flags` (`0–6`) audit column | 100% row retention with full anomaly traceability |
 
-1. Assign deterministic `company_id` (`1..6819`) via `ROW_NUMBER() OVER ()` during ingestion in [script/02_load_data.sql](script/02_load_data.sql).
+1. Assign deterministic `company_id` (`1..6819`) via `ROW_NUMBER() OVER ()` during ingestion in [scripts/02_load_data.sql](scripts/02_load_data.sql).
 2. Explicitly cast `Bankrupt?` and `Liability-Assets Flag` to `INTEGER` (`bankrupt_flag`, `liability_assets_flag`) while keeping continuous ratios in `DOUBLE` precision.
 3. Exclude `Net Income Flag` and the two exact duplicate liability columns from `analytics.corporate_financials_clean`.
 4. Compute `unscaled_anomaly_flags` across six extreme-scale-prone ratios (`Current Ratio`, `Quick Ratio`, `Total debt/Total net worth`, `Cash/Current Liability`, `Total Asset Growth Rate`, `Cash Turnover Rate`) and verify exact row reconciliation (`6,819 == 6,819`, audit `check_id = 8`).
 
 ## Data Transformation & Preparation
 
-Because 24 source ratios exhibit severe right-skewness and mixed scaling up to `10^10`, [script/04_cleaning_transformation.sql](script/04_cleaning_transformation.sql) applies non-parametric rank normalization (`PERCENT_RANK()`) across 17 validated, scale-clean core indicators to build `analytics.corporate_risk_features` with zero target leakage.
+Because 24 source ratios exhibit severe right-skewness and mixed scaling up to `10^10`, [scripts/04_cleaning_transformation.sql](scripts/04_cleaning_transformation.sql) applies non-parametric rank normalization (`PERCENT_RANK()`) across 17 validated, scale-clean core indicators to build `analytics.corporate_risk_features` with zero target leakage.
 
 | Transformation | Formula / Rule | Output Field | Analytical Purpose |
 |---|---|---|---|
@@ -99,11 +99,11 @@ Because 24 source ratios exhibit severe right-skewness and mixed scaling up to `
 1. Normalize 17 core indicators across Profitability (4), Solvency (3), Liquidity (4), Cash Flow (3), and Efficiency (3) using SQL window functions.
 2. Aggregate pillar averages into `0–100` scores rounded to two decimal places.
 3. Combine pillar scores into the weighted `bankruptcy_risk_index` (`0–100`) and partition entities into `risk_decile`, `risk_tier`, and `stress_quadrant`.
-4. Materialize seven analytical views in [script/07_views.sql](script/07_views.sql) and export derivatives to [dataset/data_transformed_risk.csv](dataset/data_transformed_risk.csv) and `dataset/bankruptcy_dashboard.sqlite`.
+4. Materialize seven analytical views in [scripts/07_views.sql](scripts/07_views.sql) and export derivatives to [dataset/data_transformed_risk.csv](dataset/data_transformed_risk.csv) and `dataset/bankruptcy_dashboard.sqlite`.
 
 ## Statistical Analysis
 
-Non-parametric distribution separation (`rank_separation_score = AVG(pct_rank | bankrupt=1) - AVG(pct_rank | bankrupt=0)`), Pearson correlation (`CORR()`), `NTILE(10)` decile lift, dual-stress interaction cross-tabulation, and threshold precision-recall evaluation are computed in [script/06_analysis.sql](script/06_analysis.sql) and [script/07_views.sql](script/07_views.sql).
+Non-parametric distribution separation (`rank_separation_score = AVG(pct_rank | bankrupt=1) - AVG(pct_rank | bankrupt=0)`), Pearson correlation (`CORR()`), `NTILE(10)` decile lift, dual-stress interaction cross-tabulation, and threshold precision-recall evaluation are computed in [scripts/06_analysis.sql](scripts/06_analysis.sql) and [scripts/07_views.sql](scripts/07_views.sql).
 
 | Analytical Method | Key Variables | Observed Result | Statistical Role |
 |---|---|---|---|
@@ -114,7 +114,7 @@ Non-parametric distribution separation (`rank_separation_score = AVG(pct_rank | 
 | Threshold Calibration | Cutoffs `>=60`, `>=70`, `>=75`, `>=80` (+ insolvency flag) | `High Watch >= 70`: flags `17.03%` (`1,161` firms) with `86.82%` recall and `16.45%` precision | Balances false-positive audit workload against bankruptcy capture |
 
 ```sql
--- Representative non-parametric rank separation & threshold evaluation (script/07_views.sql)
+-- Representative non-parametric rank separation & threshold evaluation (scripts/07_views.sql)
 SELECT
     indicator,
     pillar,
@@ -148,10 +148,10 @@ Key fields in `analytics.corporate_risk_features` ([dataset/data_transformed_ris
 
 ## SQL Queries
 
-PostgreSQL-compatible analytical SQL scripts reside in [script/](script/) and are validated locally against DuckDB and SQLite. Below is a representative excerpt from [script/06_analysis.sql](script/06_analysis.sql) computing `NTILE(10)` decile lift and top-down cumulative bankruptcy capture:
+PostgreSQL-compatible analytical SQL scripts reside in [scripts/](scripts/) and are validated locally against DuckDB and SQLite. Below is a representative excerpt from [scripts/06_analysis.sql](scripts/06_analysis.sql) computing `NTILE(10)` decile lift and top-down cumulative bankruptcy capture:
 
 ```sql
--- Q3: Decile Lift & Cumulative Bankruptcy Capture (script/06_analysis.sql)
+-- Q3: Decile Lift & Cumulative Bankruptcy Capture (scripts/06_analysis.sql)
 WITH baseline AS (
     SELECT 1.0 * SUM(bankrupt_flag) / COUNT(*) AS base_rate
     FROM analytics.corporate_risk_features
@@ -170,16 +170,16 @@ GROUP BY f.risk_decile, b.base_rate
 ORDER BY f.risk_decile;
 ```
 
-- [01_schema.sql](script/01_schema.sql) — Idempotent schema DDL (`raw`, `analytics`) and `data_quality_audit` table creation.
-- [02_load_data.sql](script/02_load_data.sql) — Raw CSV ingestion with deterministic `company_id` assignment and load reconciliation.
-- [03_data_quality.sql](script/03_data_quality.sql) — Automated profiling of missing values, exact duplicates, accounting identities, and `>10` anomalies.
-- [04_cleaning_transformation.sql](script/04_cleaning_transformation.sql) — Non-destructive cleaning, `PERCENT_RANK()` pillar scoring, `bankruptcy_risk_index`, and tiering.
-- [05_eda.sql](script/05_eda.sql) & [06_analysis.sql](script/06_analysis.sql) — Quartile distribution comparison, correlations, decile lift, stress matrix, and cutoff calibration.
-- [07_views.sql](script/07_views.sql) — Seven analytical BI views (`v_kpi_overview` through `v_company_watchlist`) powering the dashboard.
+- [01_schema.sql](scripts/01_schema.sql) — Idempotent schema DDL (`raw`, `analytics`) and `data_quality_audit` table creation.
+- [02_load_data.sql](scripts/02_load_data.sql) — Raw CSV ingestion with deterministic `company_id` assignment and load reconciliation.
+- [03_data_quality.sql](scripts/03_data_quality.sql) — Automated profiling of missing values, exact duplicates, accounting identities, and `>10` anomalies.
+- [04_cleaning_transformation.sql](scripts/04_cleaning_transformation.sql) — Non-destructive cleaning, `PERCENT_RANK()` pillar scoring, `bankruptcy_risk_index`, and tiering.
+- [05_eda.sql](scripts/05_eda.sql) & [06_analysis.sql](scripts/06_analysis.sql) — Quartile distribution comparison, correlations, decile lift, stress matrix, and cutoff calibration.
+- [07_views.sql](scripts/07_views.sql) — Seven analytical BI views (`v_kpi_overview` through `v_company_watchlist`) powering the dashboard.
 
 ## Data Pipeline & ETL
 
-The reproducible pipeline orchestrated by [script/run_sql_pipeline.py](script/run_sql_pipeline.py) ingests raw CSV records into DuckDB, executes quality audits and non-parametric transformations, exports CSV derivatives, and materializes indexed SQLite tables served via Next.js API routes.
+The reproducible pipeline orchestrated by [scripts/run_sql_pipeline.py](scripts/run_sql_pipeline.py) ingests raw CSV records into DuckDB, executes quality audits and non-parametric transformations, exports CSV derivatives, and materializes indexed SQLite tables served via Next.js API routes.
 
 ```mermaid
 flowchart LR
@@ -193,10 +193,10 @@ flowchart LR
     H --> I["Interactive Dark-Mode Risk Dashboard"]
 ```
 
-1. **Extract & Load**: [script/02_load_data.sql](script/02_load_data.sql) reads [dataset/data.csv](dataset/data.csv) into `raw.corporate_financials` with surrogate `company_id` keys.
-2. **Audit & Clean**: [script/03_data_quality.sql](script/03_data_quality.sql) and [script/04_cleaning_transformation.sql](script/04_cleaning_transformation.sql) log quality checks and materialize `analytics.corporate_financials_clean`.
+1. **Extract & Load**: [scripts/02_load_data.sql](scripts/02_load_data.sql) reads [dataset/data.csv](dataset/data.csv) into `raw.corporate_financials` with surrogate `company_id` keys.
+2. **Audit & Clean**: [scripts/03_data_quality.sql](scripts/03_data_quality.sql) and [scripts/04_cleaning_transformation.sql](scripts/04_cleaning_transformation.sql) log quality checks and materialize `analytics.corporate_financials_clean`.
 3. **Transform & Score**: Window-function percentile ranks generate five pillar scores, `bankruptcy_risk_index`, `risk_decile`, `risk_tier`, and `stress_quadrant` in `analytics.corporate_risk_features`.
-4. **Serve & Visualize**: [script/run_sql_pipeline.py](script/run_sql_pipeline.py) exports indexed tables to `dataset/bankruptcy_dashboard.sqlite`, queried dynamically by [dashboard/sql/src/lib/analytics-db.ts](dashboard/sql/src/lib/analytics-db.ts).
+4. **Serve & Visualize**: [scripts/run_sql_pipeline.py](scripts/run_sql_pipeline.py) exports indexed tables to `dataset/bankruptcy_dashboard.sqlite`, queried dynamically by [dashboard/sql/src/lib/analytics-db.ts](dashboard/sql/src/lib/analytics-db.ts).
 
 ## Dashboard
 
@@ -362,7 +362,7 @@ All analytical tables, CSV derivatives, SQLite views, and interactive dashboard 
 2. **Install Python dependencies and run the SQL pipeline** (`01_schema.sql` through `07_views.sql`):
    ```bash
    pip install duckdb pandas
-   python script/run_sql_pipeline.py
+   python scripts/run_sql_pipeline.py
    ```
    This regenerates `dataset/bankruptcy_analysis.duckdb`, [dataset/data_cleaned.csv](dataset/data_cleaned.csv), [dataset/data_transformed_risk.csv](dataset/data_transformed_risk.csv), and `dataset/bankruptcy_dashboard.sqlite`.
 3. **Launch the interactive SQL dashboard locally**:
